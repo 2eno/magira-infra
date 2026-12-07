@@ -1,0 +1,12 @@
+[Unit]
+Description=Forgejo backup (dump + rotation)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Pfad zum Repo-Checkout anpassen:
+ExecStart=/opt/magira-infra/scripts/backup.sh
+# BACKUP_DIR (Pflicht) und RETENTION_DAYS in einer Drop-in-Datei oder env-Datei setzen,
+# z. B. /etc/default/forgejo-backup mit BACKUP_DIR=... (keine Geheimnisse ins Repo).
+EnvironmentFile=/etc/default/forgejo-backup
