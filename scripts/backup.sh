@@ -14,7 +14,10 @@ case "$RETENTION_DAYS" in
   '' | *[!0-9]*) echo "RETENTION_DAYS muss eine Zahl sein" >&2; exit 1 ;;
 esac
 
+# Dump enthält app.ini-Secrets und die DB: nur für den Eigentümer lesbar.
+umask 077
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 stamp="$(date +%Y%m%d-%H%M%S)"
 target="$BACKUP_DIR/forgejo-dump-$stamp.tar.gz"
 tmp="$target.part"
