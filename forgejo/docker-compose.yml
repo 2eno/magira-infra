@@ -1,6 +1,6 @@
 services:
   forgejo:
-    image: codeberg.org/forgejo/forgejo:17
+    image: codeberg.org/forgejo/forgejo:17.0.2
     container_name: forgejo
     restart: always
     environment:
@@ -8,15 +8,21 @@ services:
       - USER_GID=1000
       - FORGEJO__server__DOMAIN=git.zipf.net
       - FORGEJO__server__ROOT_URL=https://git.zipf.net/
+      # SSH_DOMAIN = LAN-IP des Hosts (siehe auch LAN_IP in den ports unten)
       - FORGEJO__server__SSH_DOMAIN=192.168.178.130
       - FORGEJO__server__SSH_PORT=2222
       - FORGEJO__server__LFS_START_SERVER=true
       - FORGEJO__database__DB_TYPE=sqlite3
       - FORGEJO__service__DISABLE_REGISTRATION=true
       - FORGEJO__actions__ENABLED=true
+      # Härtung
+      - FORGEJO__security__INSTALL_LOCK=true
+      - FORGEJO__session__COOKIE_SECURE=true
+      # REQUIRE_SIGNIN_VIEW bewusst nicht gesetzt (Default false = öffentliche Repos sichtbar)
     volumes:
       - /srv/forgejo/data:/data
       - /etc/localtime:/etc/localtime:ro
     ports:
-      - "3300:3000"
-      - "2222:22"
+      # Explizit an die LAN-IP gebunden (nicht auf allen Interfaces)
+      - "192.168.178.130:3300:3000"
+      - "192.168.178.130:2222:22"
