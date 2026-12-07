@@ -5,16 +5,39 @@ services:
     privileged: true
     restart: always
     command: ["dockerd", "-H", "tcp://0.0.0.0:2375", "--tls=false"]
+    healthcheck:
+      test: ["CMD", "docker", "-H", "tcp://localhost:2375", "info"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   runner:
     image: data.forgejo.org/forgejo/runner:13
     container_name: forgejo-runner
     depends_on:
-      - docker-in-docker
+      docker-in-docker:
+        condition: service_healthy
     restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x forgejo-runner || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     user: "1001:1001"
     environment:
       DOCKER_HOST: tcp://docker-in-docker:2375
     volumes:
       - /srv/forgejo-runner/data:/data
-    command: '/bin/sh -c "sleep 5; forgejo-runner daemon --config config.yml"'
+    command: '/bin/sh -c "forgejo-runner daemon --config config.yml"'
