@@ -17,4 +17,4 @@ services:
       DOCKER_HOST: tcp://docker-in-docker:2375
     volumes:
       - /srv/forgejo-runner/data:/data
-    command: '/bin/sh -c "sleep 5; forgejo-runner daemon --config config.yml"'
+    command: '/bin/sh -c "sleep 5; forgejo-runner daemon --config /data/config.yml"'
