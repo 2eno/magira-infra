@@ -1,0 +1,18 @@
+# Installation:
+#   1. /opt/magira-infra ist ein Platzhalter: ExecStart auf den echten Checkout anpassen.
+#   2. /etc/default/forgejo-backup anlegen (chmod 600) mit BACKUP_DIR=... und optional RETENTION_DAYS=...
+#   3. Beide Dateien nach /etc/systemd/system/ kopieren, dann:
+#      systemd-analyze verify /etc/systemd/system/forgejo-backup.service
+#      systemctl daemon-reload && systemctl enable --now forgejo-backup.timer
+[Unit]
+Description=Forgejo backup (dump + rotation)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Pfad zum Repo-Checkout anpassen:
+ExecStart=/opt/magira-infra/scripts/backup.sh
+# BACKUP_DIR (Pflicht) und RETENTION_DAYS in einer Drop-in-Datei oder env-Datei setzen,
+# z. B. /etc/default/forgejo-backup mit BACKUP_DIR=... (keine Geheimnisse ins Repo).
+EnvironmentFile=/etc/default/forgejo-backup
