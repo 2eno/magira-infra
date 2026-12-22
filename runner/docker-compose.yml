@@ -1,6 +1,7 @@
 services:
   docker-in-docker:
-    image: docker:27-dind
+    # Pinned to latest 27.x patch (27.2.1). Check https://hub.docker.com/_/docker/tags for updates.
+    image: docker:27.2.1-dind
     container_name: forgejo-dind
     privileged: true
     restart: always
