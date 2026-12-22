@@ -27,6 +27,10 @@ esac
 umask 077
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
+
+# Prevent concurrent backup runs.
+exec 9>"$BACKUP_DIR/.lock"
+flock -n 9 || { echo 'Backup läuft bereits' >&2; exit 1; }
 stamp="$(date +%Y%m%d-%H%M%S)"
 target="$BACKUP_DIR/forgejo-dump-$stamp.tar.gz"
 tmp="$target.part"
