@@ -5,7 +5,7 @@ Description=Forgejo backup FAILED
 [Service]
 Type=oneshot
 # Laut im Journal (Priorität "crit"); bei Bedarf mit journalctl -p crit -t forgejo-backup prüfen.
-ExecStartt=/usr/bin/logger -t forgejo-backup -p user.crit "BACKUP FAILED: forgejo-backup.service ist fehlgeschlagen, siehe journalctl -u forgejo-backup.service"
+ExecStart=/usr/bin/logger -t forgejo-backup -p user.crit "BACKUP FAILED: forgejo-backup.service ist fehlgeschlagen, siehe journalctl -u forgejo-backup.service"
 # Platzhalter für Benachrichtigung (Mail/ntfy), z. B. per Drop-in ergänzen. Keine Zugangsdaten ins Repo,
 # URL/Token in einer root-only env-Datei halten:
 #   EnvironmentFile=/etc/default/forgejo-backup-notify
