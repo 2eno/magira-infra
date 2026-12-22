@@ -104,17 +104,24 @@ check "BACKUP_REMOTE unset exits 0" eq "$rc" 0
 RC="$ROOT/scripts/restore-check.sh"
 mk="$WORK/mk"; rm -rf "$mk"; mkdir -p "$mk/repos" "$mk/data"
 echo x > "$mk/app.ini"; echo x > "$mk/forgejo-db.sql"
+# Explicit, strictly increasing mtimes: the newest archive is chosen by mtime.
+age() { touch -d "$2 minutes ago" "$BACKUP_DIR/$1"; }
 setup; tar -czf "$BACKUP_DIR/forgejo-dump-2good.tar.gz" -C "$mk" .
+age forgejo-dump-new.tar.gz 50   # fixture from setup must not be the newest
+age forgejo-dump-2good.tar.gz 40
 bash "$RC" > /dev/null 2>&1; rc=$?
 check "restore-check passes on complete dump" eq "$rc" 0
 rm "$mk/forgejo-db.sql"; echo x > "$mk/data/forgejo.db"
 tar -czf "$BACKUP_DIR/forgejo-dump-3sqlite.tar.gz" -C "$mk" .
+age forgejo-dump-3sqlite.tar.gz 30
 bash "$RC" > /dev/null 2>&1; rc=$?
 check "restore-check passes with sqlite file" eq "$rc" 0
 rm "$mk/data/forgejo.db"; tar -czf "$BACKUP_DIR/forgejo-dump-4nodb.tar.gz" -C "$mk" .
+age forgejo-dump-4nodb.tar.gz 20
 bash "$RC" > /dev/null 2>&1; rc=$?
 check "restore-check fails without database" ne "$rc" 0
 echo "not gzip" > "$BACKUP_DIR/forgejo-dump-5bad.tar.gz"
+age forgejo-dump-5bad.tar.gz 10
 bash "$RC" > /dev/null 2>&1; rc=$?
 check "restore-check fails on corrupt archive" ne "$rc" 0
 

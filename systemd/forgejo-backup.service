@@ -15,4 +15,5 @@ Type=oneshot
 ExecStart=/opt/magira-infra/scripts/backup.sh
 # BACKUP_DIR (Pflicht) und RETENTION_DAYS in einer Drop-in-Datei oder env-Datei setzen,
 # z. B. /etc/default/forgejo-backup mit BACKUP_DIR=... (keine Geheimnisse ins Repo).
+# Optional: BACKUP_REMOTE=... (rsync-Ziel, Kopie außerhalb des Hosts), ebenfalls nur in der env-Datei.
 EnvironmentFile=/etc/default/forgejo-backup
