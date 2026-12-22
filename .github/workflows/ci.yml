@@ -12,3 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: (cd forgejo && docker compose config -q) && (cd runner && docker compose config -q)
       - run: bash tests/backup.sh
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+      - name: systemd-analyze verify
+        run: |
+          # Verify a copy: point ExecStart at the checkout and drop the host-only EnvironmentFile.
+          tmp=$(mktemp -d)
+          cp systemd/forgejo-backup.* "$tmp"/
+          sed -i "s|^ExecStart=.*|ExecStart=$PWD/scripts/backup.sh|; /^EnvironmentFile=/d" "$tmp"/forgejo-backup.service
+          systemd-analyze verify "$tmp"/forgejo-backup.service "$tmp"/forgejo-backup.timer
