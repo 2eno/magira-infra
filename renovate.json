@@ -18,7 +18,7 @@
         "runner/docker-compose.yml"
       ],
       "groupName": "infrastructure",
-      "branchTopic": "renovate/{{{groupName}}}"
+      "branchTopic": "{{{groupName}}}"
     },
     {
       "description": "Group all GitHub Actions updates into a single weekly PR",
@@ -29,7 +29,20 @@
         ".github/workflows/ci.yml"
       ],
       "groupName": "github-actions",
-      "branchTopic": "renovate/{{{groupName}}}"
+      "branchTopic": "{{{groupName}}}"
+    },
+    {
+      "description": "Exclude the DinD image; pinned to 27-dind and managed by a separate task",
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchFileNames": [
+        "runner/docker-compose.yml"
+      ],
+      "matchPackageNames": [
+        "docker"
+      ],
+      "enabled": false
     }
   ]
 }
