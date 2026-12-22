@@ -4,6 +4,10 @@
 #   BACKUP_DIR       Zielverzeichnis (Pflicht, kein Standardwert)
 #   RETENTION_DAYS   Aufbewahrung in Tagen (Standard: 14)
 #   FORGEJO_CONTAINER Containername (Standard: forgejo)
+#   BACKUP_REMOTE    optional: Ziel für rsync (z. B. user@host:/pfad/ oder lokaler Pfad);
+#                    das neue Archiv wird nach dem tar-Check dorthin kopiert.
+#                    Schlägt die Kopie fehl, endet das Skript mit Fehler (lokales Archiv bleibt).
+#   Wiederherstellung und Prüfung: siehe scripts/restore-check.sh
 set -euo pipefail
 
 : "${BACKUP_DIR:?BACKUP_DIR muss gesetzt sein}"
@@ -33,6 +37,15 @@ fi
 tar -tzf "$tmp" > /dev/null
 mv "$tmp" "$target"
 echo "Backup erstellt: $target"
+
+# Optionale Kopie außerhalb des Hosts; Fehler => Exit != 0, lokales Archiv bleibt.
+if [ -n "${BACKUP_REMOTE:-}" ]; then
+  if ! rsync -a -- "$target" "$BACKUP_REMOTE"; then
+    echo "Kopie nach BACKUP_REMOTE fehlgeschlagen; lokales Archiv bleibt: $target" >&2
+    exit 1
+  fi
+  echo "Archiv kopiert nach BACKUP_REMOTE"
+fi
 
 # Rotation erst nach erfolgreichem Dump.
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'forgejo-dump-*.tar.gz' \

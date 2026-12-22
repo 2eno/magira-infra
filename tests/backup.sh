@@ -86,5 +86,37 @@ for bad in abc 1.5 -3 "7 days"; do
   check "RETENTION_DAYS='$bad' deletes nothing" exists forgejo-dump-old.tar.gz
 done
 
+# (5) BACKUP_REMOTE: unset = unchanged, local path = copy, failing copy = non-zero, local archive stays
+setup
+REMOTE="$WORK/remote"; rm -rf "$REMOTE"; mkdir -p "$REMOTE"
+STUB_MODE=valid BACKUP_REMOTE="$REMOTE/" bash "$SCRIPT" > /dev/null 2>&1; rc=$?
+check "BACKUP_REMOTE copy exits 0" eq "$rc" 0
+check "BACKUP_REMOTE receives the archive" eq "$(ls "$REMOTE"/forgejo-dump-2*.tar.gz 2> /dev/null | wc -l)" 1
+setup
+STUB_MODE=valid BACKUP_REMOTE="$WORK/no/such/dir/x/" bash "$SCRIPT" > /dev/null 2>&1; rc=$?
+check "failing remote copy exits non-zero" ne "$rc" 0
+check "failing remote copy keeps local archive" eq "$(new_archives)" 1
+setup
+STUB_MODE=valid bash "$SCRIPT" > /dev/null 2>&1; rc=$?
+check "BACKUP_REMOTE unset exits 0" eq "$rc" 0
+
+# (6) restore-check.sh: passes on a fresh dump, fails on corrupt/incomplete archives
+RC="$ROOT/scripts/restore-check.sh"
+mk="$WORK/mk"; rm -rf "$mk"; mkdir -p "$mk/repos" "$mk/data"
+echo x > "$mk/app.ini"; echo x > "$mk/forgejo-db.sql"
+setup; tar -czf "$BACKUP_DIR/forgejo-dump-2good.tar.gz" -C "$mk" .
+bash "$RC" > /dev/null 2>&1; rc=$?
+check "restore-check passes on complete dump" eq "$rc" 0
+rm "$mk/forgejo-db.sql"; echo x > "$mk/data/forgejo.db"
+tar -czf "$BACKUP_DIR/forgejo-dump-3sqlite.tar.gz" -C "$mk" .
+bash "$RC" > /dev/null 2>&1; rc=$?
+check "restore-check passes with sqlite file" eq "$rc" 0
+rm "$mk/data/forgejo.db"; tar -czf "$BACKUP_DIR/forgejo-dump-4nodb.tar.gz" -C "$mk" .
+bash "$RC" > /dev/null 2>&1; rc=$?
+check "restore-check fails without database" ne "$rc" 0
+echo "not gzip" > "$BACKUP_DIR/forgejo-dump-5bad.tar.gz"
+bash "$RC" > /dev/null 2>&1; rc=$?
+check "restore-check fails on corrupt archive" ne "$rc" 0
+
 echo
 if [ "$fails" -eq 0 ]; then echo "all tests passed"; else echo "$fails test(s) failed"; exit 1; fi
