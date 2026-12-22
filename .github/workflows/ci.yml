@@ -20,6 +20,6 @@ jobs:
         run: |
           # Verify a copy: point ExecStart at the checkout and drop the host-only EnvironmentFile.
           tmp=$(mktemp -d)
-          cp systemd/forgejo-backup.* "$tmp"/
+          cp systemd/*.service systemd/*.timer "$tmp"/
           sed -i "s|^ExecStart=.*|ExecStart=$PWD/scripts/backup.sh|; /^EnvironmentFile=/d" "$tmp"/forgejo-backup.service
-          systemd-analyze verify "$tmp"/forgejo-backup.service "$tmp"/forgejo-backup.timer
+          systemd-analyze verify "$tmp"/*.service "$tmp"/*.timer
