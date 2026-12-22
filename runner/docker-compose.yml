@@ -21,6 +21,13 @@ services:
       - docker-in-docker
     restart: always
     user: "1001:1001"
+    # Hardening: runs as non-root and needs no capabilities (talks to dind over
+    # TCP/TLS only). No cap_add on purpose. The privileged dind service above
+    # is the intentional exception: it is inherent to Docker-in-Docker.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       DOCKER_HOST: tcp://docker-in-docker:2376
       DOCKER_TLS_VERIFY: "1"
