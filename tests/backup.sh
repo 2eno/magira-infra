@@ -122,12 +122,16 @@ check "guard prints its own message on stderr" grep -q "BACKUP_DIR muss gesetzt 
 
 # (8) concurrent run is rejected: hold the lock and expect failure
 setup
-{
+(
   exec 9>"$BACKUP_DIR/.lock"
   flock -n 9
-  STUB_MODE=valid RETENTION_DAYS=14 bash "$SCRIPT" > /dev/null 2>&1; rc=$?
+  STUB_MODE=valid RETENTION_DAYS=14 bash "$SCRIPT" > /dev/null 2> "$WORK/err"
+  rc=$?
   check "concurrent backup is rejected" ne "$rc" 0
-}
+  check "concurrent backup prints 'läuft bereits' on stderr" \
+    eq "$(grep -c 'läuft bereits' "$WORK/err")" 1
+  check "concurrent backup creates no new archive" eq "$(new_archives)" 0
+)
 
 # (4) non-numeric RETENTION_DAYS is rejected before anything happens
 for bad in abc 1.5 -3 "7 days"; do
