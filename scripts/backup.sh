@@ -7,6 +7,8 @@
 #   BACKUP_REMOTE    optional: Ziel für rsync (z. B. user@host:/pfad/ oder lokaler Pfad);
 #                    das neue Archiv wird nach dem tar-Check dorthin kopiert.
 #                    Schlägt die Kopie fehl, endet das Skript mit Fehler (lokales Archiv bleibt).
+#                    Unter der systemd-Unit mit Sandbox: ein lokales Ziel in ReadWritePaths eintragen;
+#                    SSH-Schlüssel unter /root oder /home sind wegen ProtectHome nicht lesbar.
 #   Wiederherstellung und Prüfung: siehe scripts/restore-check.sh
 set -euo pipefail
 

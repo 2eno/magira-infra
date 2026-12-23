@@ -26,6 +26,8 @@ set -euo pipefail
 archive="${1:-}"
 if [ -z "$archive" ]; then
   : "${BACKUP_DIR:?BACKUP_DIR muss gesetzt sein (oder Archivpfad übergeben)}"
+  # ls -t sortiert nach Änderungszeit; die Dateinamen folgen dem festen Muster.
+  # shellcheck disable=SC2012
   archive="$(ls -1t "$BACKUP_DIR"/forgejo-dump-*.tar.gz 2> /dev/null | head -1 || true)"
   [ -n "$archive" ] || { echo "Kein forgejo-dump-*.tar.gz in $BACKUP_DIR" >&2; exit 1; }
 fi
@@ -42,7 +44,7 @@ fi
 
 missing=0
 need() { # need <Beschreibung> <test-flag> <pfad>
-  if [ ! "$2" "$tmp/$3" ]; then echo "FAIL: fehlt: $1 ($3)" >&2; missing=1; fi
+  if ! test "$2" "$tmp/$3"; then echo "FAIL: fehlt: $1 ($3)" >&2; missing=1; fi
 }
 need "app.ini" -s app.ini
 need "Verzeichnis repos/" -d repos
