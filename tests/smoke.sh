@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Smoke test: boot the pinned Forgejo image with the hardened settings from
+# forgejo/docker-compose.yml and run scripts/backup.sh against it.
+# Needs docker (with compose) and curl. Never prints archive contents or app.ini.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TIMEOUT="${SMOKE_TIMEOUT:-120}"
+WORK="$(mktemp -d)"
+# Unique name: must never collide with a real "forgejo" container on the host.
+export SMOKE_NAME="forgejo-smoke-$$"
+compose=(docker compose -p "$SMOKE_NAME"
+  -f "$ROOT/forgejo/docker-compose.yml" -f "$ROOT/tests/smoke.compose.yml")
+
+cleanup() {
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "--- container log (last 50 lines) ---" >&2
+    "${compose[@]}" logs --no-color --tail 50 >&2 || true
+  fi
+  docker stop "$SMOKE_NAME" > /dev/null 2>&1 || true
+  "${compose[@]}" down --volumes --timeout 10 > /dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+fail() { echo "FAIL - $1" >&2; exit 1; }
+
+"${compose[@]}" up -d
+address="$("${compose[@]}" port forgejo 3000)"
+
+deadline=$((SECONDS + TIMEOUT))
+until [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://$address/api/healthz")" = 200 ]; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "no HTTP 200 from /api/healthz within ${TIMEOUT}s"
+  sleep 2
+done
+echo "ok   - /api/healthz returns 200"
+
+# "forgejo dump" fails while no repository has ever been created, because this
+# directory is missing then. Create it as on an instance that is in use.
+docker exec -u git "$SMOKE_NAME" mkdir -p /data/git/repositories
+
+BACKUP_DIR="$WORK/backups" FORGEJO_CONTAINER="$SMOKE_NAME" bash "$ROOT/scripts/backup.sh"
+
+# The listing goes to a file, not to the log.
+tar -tzf "$WORK"/backups/forgejo-dump-*.tar.gz > "$WORK/listing"
+for entry in forgejo-db.sql app.ini; do
+  grep -qxF "$entry" "$WORK/listing" || fail "backup lacks $entry"
+  echo "ok   - backup contains $entry"
+done
