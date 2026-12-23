@@ -31,6 +31,7 @@ services:
       - SETUID        # privilege drop to git user (su-exec) and sshd privsep
       - SETGID        # same, for the group
       - SYS_CHROOT    # built-in sshd chroots to /var/empty for privilege separation
+      - KILL          # s6 (root) forwards SIGTERM to Forgejo (git user) for a clean shutdown
     volumes:
       - /srv/forgejo/data:/data
       - /etc/localtime:/etc/localtime:ro
