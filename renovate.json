@@ -1,0 +1,48 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "schedule:weekly"
+  ],
+  "enabledManagers": [
+    "docker-compose",
+    "github-actions"
+  ],
+  "packageRules": [
+    {
+      "description": "Group all docker-compose infra updates into a single weekly PR",
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchFileNames": [
+        "forgejo/docker-compose.yml",
+        "runner/docker-compose.yml"
+      ],
+      "groupName": "infrastructure",
+      "branchTopic": "{{{groupName}}}"
+    },
+    {
+      "description": "Group all GitHub Actions updates into a single weekly PR",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchFileNames": [
+        ".github/workflows/ci.yml"
+      ],
+      "groupName": "github-actions",
+      "branchTopic": "{{{groupName}}}"
+    },
+    {
+      "description": "Exclude the DinD image (docker:27-dind) — pinned to 27-dind and managed by a separate task",
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchFileNames": [
+        "runner/docker-compose.yml"
+      ],
+      "matchPackageNames": [
+        "docker"
+      ],
+      "enabled": false
+    }
+  ]
+}
