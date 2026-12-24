@@ -4,9 +4,12 @@
 #   BACKUP_DIR       Zielverzeichnis (Pflicht, kein Standardwert)
 #   RETENTION_DAYS   Aufbewahrung in Tagen (Standard: 14)
 #   FORGEJO_CONTAINER Containername (Standard: forgejo)
-#   BACKUP_REMOTE    optional: Ziel für rsync (z. B. user@host:/pfad/ oder lokaler Pfad);
+#   BACKUP_REMOTE    optional: Zielverzeichnis für rsync (z. B. user@host:/pfad oder lokaler Pfad);
 #                    das neue Archiv wird nach dem tar-Check dorthin kopiert.
 #                    Schlägt die Kopie fehl, endet das Skript mit Fehler (lokales Archiv bleibt).
+#                    Solange die Kopie fehlschlägt, läuft auch keine Rotation: lokale Archive
+#                    sammeln sich an und können die Platte füllen.
+#                    Die Kopien am Ziel werden nie rotiert; dort selbst aufräumen.
 #                    Unter der systemd-Unit mit Sandbox: ein lokales Ziel in ReadWritePaths eintragen;
 #                    SSH-Schlüssel unter /root oder /home sind wegen ProtectHome nicht lesbar.
 #   Wiederherstellung und Prüfung: siehe scripts/restore-check.sh
@@ -42,7 +45,14 @@ echo "Backup erstellt: $target"
 
 # Optionale Kopie außerhalb des Hosts; Fehler => Exit != 0, lokales Archiv bleibt.
 if [ -n "${BACKUP_REMOTE:-}" ]; then
-  if ! rsync -a -- "$target" "$BACKUP_REMOTE"; then
+  # Immer als Verzeichnis behandeln, sonst legt rsync ggf. eine einzelne Datei an, die jeder
+  # Lauf überschreibt. "host:" bleibt unverändert ("host:/" wäre das Wurzelverzeichnis).
+  remote="$BACKUP_REMOTE"
+  case "$remote" in
+    */ | *:) ;;
+    *) remote="$remote/" ;;
+  esac
+  if ! rsync -a -- "$target" "$remote"; then
     echo "Kopie nach BACKUP_REMOTE fehlgeschlagen; lokales Archiv bleibt: $target" >&2
     exit 1
   fi

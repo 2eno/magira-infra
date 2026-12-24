@@ -100,6 +100,31 @@ setup
 STUB_MODE=valid bash "$SCRIPT" > /dev/null 2>&1; rc=$?
 check "BACKUP_REMOTE unset exits 0" eq "$rc" 0
 
+# A destination without trailing slash is a directory too, never a single file that gets overwritten.
+setup
+REMOTE="$WORK/noslash"; rm -rf "$REMOTE"
+STUB_MODE=valid BACKUP_REMOTE="$REMOTE" bash "$SCRIPT" > /dev/null 2>&1; rc=$?
+check "BACKUP_REMOTE without slash exits 0" eq "$rc" 0
+check "BACKUP_REMOTE without slash creates a directory" test -d "$REMOTE"
+check "archive is inside that directory" eq "$(ls "$REMOTE"/forgejo-dump-2*.tar.gz 2> /dev/null | wc -l)" 1
+
+# SSH targets: a fake rsync records the destination it was given.
+mkdir -p "$WORK/sshbin"
+cat > "$WORK/sshbin/rsync" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "${@: -1}" > "$RSYNC_DEST_FILE"
+STUB
+chmod +x "$WORK/sshbin/rsync"
+dest_for() { # dest_for <BACKUP_REMOTE>: prints the destination passed to rsync
+  setup
+  RSYNC_DEST_FILE="$WORK/dest" PATH="$WORK/sshbin:$PATH" BACKUP_REMOTE="$1" bash "$SCRIPT" > /dev/null 2>&1
+  cat "$WORK/dest"
+}
+check "SSH path gets a trailing slash" test "$(dest_for user@host:/srv/b)" = "user@host:/srv/b/"
+check "SSH path with slash is unchanged" test "$(dest_for user@host:/srv/b/)" = "user@host:/srv/b/"
+# "host:/" would be the remote root instead of the home directory.
+check "SSH home target is unchanged" test "$(dest_for user@host:)" = "user@host:"
+
 # (6) restore-check.sh: passes on a fresh dump, fails on corrupt/incomplete archives
 RC="$ROOT/scripts/restore-check.sh"
 mk="$WORK/mk"; rm -rf "$mk"; mkdir -p "$mk/repos" "$mk/data"
