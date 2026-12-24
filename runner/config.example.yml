@@ -1,0 +1,40 @@
+# Example config for forgejo-runner 13.2.2, reduced from `forgejo-runner generate-config`.
+# Copy to /srv/forgejo-runner/data/config.yml (see README.md).
+# Settings not listed here keep the runner defaults. Never commit tokens or UUIDs.
+
+log:
+  level: info
+  job_level: info
+
+runner:
+  # Number of jobs executed concurrently.
+  capacity: 1
+  timeout: 3h
+  shutdown_timeout: 3h
+  # Keep TLS verification of the Forgejo instance enabled.
+  insecure: false
+  # A job selects one of these names with `runs-on`.
+  labels:
+    - "ubuntu-latest:docker://node:22-bookworm"
+
+container:
+  # Empty: create a separate network automatically.
+  network: ""
+  # Job containers must stay unprivileged.
+  privileged: false
+  # No extra `docker run` options for job containers.
+  options:
+  # Empty list: workflows cannot mount any volumes.
+  valid_volumes: []
+  # "-": do not expose the Docker daemon to job containers.
+  docker_host: "-"
+
+# Connection to the Forgejo instance. Uncomment in the copy on the host and
+# fill in the values shown when the runner is created in Forgejo.
+# server:
+#   connections:
+#     forgejo:
+#       url: https://forgejo.example.com/
+#       uuid: <runner-uuid>
+#       # The token is read from a separate file, not stored in this config.
+#       token_url: file:/data/token
