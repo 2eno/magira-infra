@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Tests for scripts/backup.sh: success, failure paths and rotation.
-# Plain bash, no dependencies. A fake `docker` on PATH emits the dump stream.
+# Tests for scripts/backup.sh: success, failure paths, rotation, and safety
+# properties (set -e for docker exit codes, umask/chmod for permissions,
+# BACKUP_DIR guard). Plain bash, no dependencies. A fake `docker` on PATH
+# emits the dump stream.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,6 +20,12 @@ case "${STUB_MODE:-valid}" in
     tar -czf - -C "$d" file; rm -rf "$d" ;;
   empty) : ;;
   corrupt) echo "this is not a gzip stream" ;;
+  fail)
+    d="$(mktemp -d)"; echo data > "$d/file"
+    tar -czf "$d/archive.tar.gz" -C "$d" file
+    cat "$d/archive.tar.gz"
+    rm -rf "$d"
+    exit 1 ;;
 esac
 STUB
 chmod +x "$WORK/bin/docker"
@@ -76,6 +84,41 @@ for mode in empty corrupt; do
     check "$mode dump keeps $f" exists "$f"
   done
 done
+
+# (5) fail mode: docker exec exits non-zero after writing a valid tar.gz (container stopped mid-dump)
+# Regression test: if set -e is dropped or the call uses || true, a partial dump gets
+# moved to the target and good archives may be rotated away.
+STUB_MODE=fail RETENTION_DAYS=14 bash "$SCRIPT" > /dev/null 2>&1; rc=$?
+check "fail dump exits non-zero" ne "$rc" 0
+check "fail dump creates no new archive" eq "$(new_archives)" 0
+check "fail dump leaves no .part file" eq "$(new_parts)" 0
+check "fail dump keeps old archive" exists forgejo-dump-old.tar.gz
+
+# (6) file permissions: backup dir gets 700, archive gets 600
+# Start from a world-accessible directory and lenient umask to prove the script
+# enforces umask 077 and chmod 700 regardless.
+setup
+(
+  umask 022
+  rm -rf "$BACKUP_DIR"; mkdir -p "$BACKUP_DIR"
+  chmod 755 "$BACKUP_DIR"
+  STUB_MODE=valid bash "$SCRIPT" > /dev/null 2>&1
+)
+dir_mode="$(stat -c '%a' "$BACKUP_DIR")"
+archive="$(ls "$BACKUP_DIR"/forgejo-dump-2*.tar.gz | head -1)"
+archive_mode="$(stat -c '%a' "$archive")"
+check "backup dir has mode 700" eq "$dir_mode" 700
+check "archive has mode 600" eq "$archive_mode" 600
+
+# (7) unset BACKUP_DIR must be rejected by the explicit guard
+# Run the unmodified script with BACKUP_DIR unset; capture stderr to verify
+# the guard's own message (not just set -u's generic "unbound variable").
+rm -f "$BACKUP_DIR"/forgejo-dump-2*.tar.gz "$BACKUP_DIR"/forgejo-dump-2*.part
+setup
+{ env -u BACKUP_DIR bash "$SCRIPT"; } > /dev/null 2>"$WORK/guard-stderr"
+rc=$?
+check "unset BACKUP_DIR is rejected (guard)" ne "$rc" 0
+check "guard prints its own message on stderr" grep -q "BACKUP_DIR muss gesetzt sein" "$WORK/guard-stderr"
 
 # (4) non-numeric RETENTION_DAYS is rejected before anything happens
 for bad in abc 1.5 -3 "7 days"; do
