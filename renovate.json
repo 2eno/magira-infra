@@ -32,7 +32,7 @@
       "branchTopic": "{{{groupName}}}"
     },
     {
-      "description": "Exclude the DinD image; pinned to 27-dind and managed by a separate task",
+      "description": "Exclude the DinD image (docker:27-dind) — pinned to 27-dind and managed by a separate task",
       "matchManagers": [
         "docker-compose"
       ],
