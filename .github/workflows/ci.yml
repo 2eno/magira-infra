@@ -14,6 +14,9 @@ jobs:
           persist-credentials: false
       - run: (cd forgejo && docker compose config -q) && (cd runner && docker compose config -q)
       - run: bash tests/backup.sh
+      - name: smoke test (boot pinned image, run backup)
+        run: bash tests/smoke.sh
+        timeout-minutes: 10
       - name: shellcheck
         run: shellcheck scripts/*.sh
       - name: systemd-analyze verify

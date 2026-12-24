@@ -1,0 +1,13 @@
+# Override for tests/smoke.sh only: throwaway data volume, loopback-only random
+# port. Image, environment and hardening come from forgejo/docker-compose.yml.
+services:
+  forgejo:
+    container_name: ${SMOKE_NAME:?set by tests/smoke.sh}
+    restart: "no"
+    volumes:
+      # Same target as in the base file, so this replaces the host path.
+      - smoke-data:/data
+    ports: !override
+      - "127.0.0.1::3000"
+volumes:
+  smoke-data:
