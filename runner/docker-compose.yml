@@ -13,13 +13,44 @@ services:
     networks:
       - runner-net
     # Bewusst kein ports:-Mapping, der Daemon ist nur im runner-net erreichbar.
+    healthcheck:
+      test:
+        - CMD
+        - docker
+        - --host=tcp://localhost:2376
+        - --tlsverify
+        - --tlscacert=/certs/client/ca.pem
+        - --tlscert=/certs/client/cert.pem
+        - --tlskey=/certs/client/key.pem
+        - info
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   runner:
     image: data.forgejo.org/forgejo/runner:13.2.2
     container_name: forgejo-runner
     depends_on:
-      - docker-in-docker
+      docker-in-docker:
+        condition: service_healthy
     restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x forgejo-runner || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     user: "1001:1001"
     # Hardening: runs as non-root and needs no capabilities (talks to dind over
     # TCP/TLS only). No cap_add on purpose. The privileged dind service above
@@ -37,7 +68,7 @@ services:
       - dind-certs-client:/certs/client:ro
     networks:
       - runner-net
-    command: '/bin/sh -c "sleep 5; forgejo-runner daemon --config config.yml"'
+    command: '/bin/sh -c "forgejo-runner daemon --config config.yml"'
 
 networks:
   runner-net:

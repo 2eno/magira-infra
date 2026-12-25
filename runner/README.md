@@ -59,8 +59,8 @@ zusätzliche Volumes. Änderungen nach `config.yml` auf dem Host übernehmen und
   `dind-certs-client` und nutzt `DOCKER_HOST=tcp://docker-in-docker:2376`,
   `DOCKER_TLS_VERIFY=1`, `DOCKER_CERT_PATH=/certs/client`.
 - Beide Dienste hängen in einem eigenen Netzwerk `runner-net`; es gibt kein `ports:`-Mapping.
-- Beim ersten Start erzeugt dind die Zertifikate. Der Runner wartet per `sleep 5`; schlägt
-  der erste Start fehl, greift `restart: always`.
+- Beim ersten Start erzeugt dind die Zertifikate. Der Runner startet erst, wenn der
+  Healthcheck von dind (`docker info` per TLS) erfolgreich ist.
 
 ## Warum `privileged` nötig bleibt
 
