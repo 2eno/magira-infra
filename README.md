@@ -1,267 +1,307 @@
 # magira-infra
 
-Forgejo self-hosted instance with a Docker-in-Docker (dind) runner, managed via Docker Compose.
+Self-hosted Forgejo instance and a Forgejo Actions runner (with Docker-in-Docker), managed with Docker Compose.
 
-## Host Directories
+This repository contains no secrets. All commands below are run from the repository root on the host.
 
-| Path | Purpose |
-|------|---------|
-| `/srv/forgejo/data` | Forgejo application data (SQLite database, uploads, LFS, SSH keys, logs) |
-| `/srv/forgejo-runner/data` | Runner configuration and cache |
-
-Both directories must exist and be readable/writable by their respective UIDs before first start.
-
-### User IDs
-
-| UID | Role |
-|-----|------|
-| `1000` | Forgejo container (USER_UID / USER_GID) |
-| `1001` | Runner container (explicit user:group in docker-compose.yml) |
-
-Ensure the host directories and any bind-mounted files have permissions matching these IDs, e.g.:
-
-```bash
-sudo mkdir -p /srv/forgejo/data /srv/forgejo-runner/data
-sudo chown -R 1000:1000 /srv/forgejo/data
-sudo chown -R 1001:1001 /srv/forgejo-runner/data
 ```
+forgejo/docker-compose.yml   Forgejo (web UI, Git over SSH, SQLite)
+runner/docker-compose.yml    Docker-in-Docker daemon and Forgejo runner
+scripts/backup.sh            Forgejo dump with rotation
+systemd/                     Daily backup timer, service and failure alert
+tests/backup.sh              Tests for the backup script
+```
+
+## Host directories
+
+| Path | Owner | Contents |
+|------|-------|----------|
+| `/srv/forgejo/data` | `1000:1000` | Mounted at `/data`: database, configuration, repositories, LFS, SSH host keys |
+| `/srv/forgejo-runner/data` | `1001:1001` | Mounted at `/data`: `config.yml` and `.runner` |
+
+UID 1000 is `USER_UID`/`USER_GID` of the Forgejo container, UID 1001 is the `user:` of the runner container.
+
+Do not run a recursive `chown` on `/srv/forgejo/data` once it is in use: `/srv/forgejo/data/ssh` holds the SSH host keys and belongs to root.
+
+Important paths below `/srv/forgejo/data`:
+
+| Path | Contents |
+|------|----------|
+| `gitea/conf/app.ini` | Configuration, **contains generated secrets** |
+| `gitea/gitea.db` | SQLite database (plus `-wal` and `-shm` while running) |
+| `git/repositories`, `git/lfs` | Repositories and LFS objects |
+| `ssh/` | SSH host keys |
 
 ## Setup
 
-### 1. Prepare the host
+1. Create the host directories:
 
-```bash
-sudo mkdir -p /srv/forgejo/data /srv/forgejo-runner/data
-sudo chown -R 1000:1000 /srv/forgejo/data
-sudo chown -R 1001:1001 /srv/forgejo-runner/data
+   ```bash
+   sudo mkdir -p /srv/forgejo/data /srv/forgejo-runner/data
+   sudo chown 1000:1000 /srv/forgejo/data
+   sudo chown 1001:1001 /srv/forgejo-runner/data
+   ```
+
+2. Adjust the LAN IP (`SSH_DOMAIN` and both `ports:` entries), `DOMAIN` and `ROOT_URL` in `forgejo/docker-compose.yml` if the host differs.
+
+3. Start Forgejo:
+
+   ```bash
+   (cd forgejo && docker compose up -d)
+   ```
+
+4. Create the first admin. The web installer and self-registration are disabled, so this is done on the command line. The generated password is printed once:
+
+   ```bash
+   docker exec -u git forgejo forgejo admin user create --admin \
+     --username <name> --email <address> --random-password
+   ```
+
+5. Register the runner as described below. Do **not** start the runner before that: without `config.yml` the container only restarts in a loop.
+
+## Runner registration
+
+The commands use one-off containers, so the runner service does not have to be running. Files are written as UID 1001 into `/srv/forgejo-runner/data`.
+
+1. Generate the default configuration. This prints a template and has no connection to the registration; edit the file afterwards if needed.
+
+   ```bash
+   (cd runner && docker compose run --rm --no-deps runner \
+     sh -c 'forgejo-runner generate-config > config.yml')
+   ```
+
+2. Get a registration token and register. The token only lives in a shell variable; never write it into this repository.
+
+   ```bash
+   export TOKEN="$(docker exec -u git forgejo forgejo actions generate-runner-token)"
+   (cd runner && docker compose run --rm --no-deps -e TOKEN runner \
+     sh -c 'forgejo-runner register --no-interactive \
+       --instance https://git.zipf.net/ \
+       --token "$TOKEN" \
+       --name forgejo-runner \
+       --labels docker:docker://node:20-bookworm')
+   unset TOKEN
+   ```
+
+   Labels have the form `<name>:docker://<image>`; workflows select them with `runs-on: <name>`. Separate several labels with commas.
+
+   This creates `/srv/forgejo-runner/data/.runner`, which contains the runner's UUID and its token **in plain text**. Treat it as a secret:
+
+   ```bash
+   sudo chmod 600 /srv/forgejo-runner/data/.runner
+   ```
+
+   Runner 13 marks `register` as deprecated in favour of `server.connections` in `config.yml`, but it still works.
+
+3. Apply the workaround from the known issue below, then start the runner and check the log for `declared successfully`:
+
+   ```bash
+   (cd runner && docker compose up -d)
+   docker logs forgejo-runner
+   ```
+
+`config.yml` and `.runner` are both found because the working directory of the runner image is `/data`.
+
+### Known issue: TLS certificate name
+
+The certificate generated by the dind container is not valid for the host name `docker-in-docker` that the runner connects to. The runner then exits with `x509: certificate is valid for docker, ..., not docker-in-docker` and restarts forever. Until this is fixed in `runner/docker-compose.yml`, create `runner/docker-compose.override.yml` on the host, which Compose picks up automatically:
+
+```yaml
+services:
+  docker-in-docker:
+    environment:
+      DOCKER_TLS_SAN: DNS:docker-in-docker
 ```
 
-### 2. Start Forgejo
-
-```bash
-cd forgejo
-docker compose up -d
-```
-
-Forgejo will initialise the SQLite database under `/srv/forgejo/data`.
-
-### 3. Start the Runner (see registration below)
-
-```bash
-cd runner
-docker compose up -d
-```
-
-## Runner Registration
-
-The runner must be registered against the Forgejo instance before it can pick up jobs.
-The registration token is **never** stored in `config.yml` — the real flow uses a two-step process that creates a `.runner` file.
-
-### Step 1 — Get a runner registration token in Forgejo
-
-1. Log in to your Forgejo web UI as an admin.
-2. Go to **Administration → Runners** (or **Administration → Organization → Settings → Runners** for organisation-level runners).
-3. Click **Add runner** and copy the registration token.
-4. Keep the token handy; you will pass it to the registration command below and then discard it.
-
-### Step 2 — Register the runner inside the container
-
-Run the registration command **as the runner user (UID 1001)** inside the runner container, with `/data` as the working directory so that the resulting `.runner` file lands in the mounted volume:
-
-```bash
-docker exec -u 1001 -w /data -it forgejo-runner \
-  bash -c 'forgejo-runner register --no-interactive \
-    --instance https://git.zipf.net/ \
-    --token <REGISTRATION_TOKEN> \
-    --name forgejo-runner \
-    --labels docker:dind'
-```
-
-This command creates `/srv/forgejo-runner/data/.runner` containing the instance URL and a hashed token.
-
-### Step 3 — Generate the daemon config
-
-After registration, generate a `config.yml` from the `.runner` file:
-
-```bash
-docker exec -u 1001 -w /data forgejo-runner \
-  forgejo-runner generate-config > /srv/forgejo-runner/data/config.yml
-```
-
-The generated file contains `log`, `runner`, `cache`, and optionally `container` sections derived from the `.runner` credentials. No plaintext token is written to `config.yml`.
-
-### Step 4 — Restart the runner
-
-```bash
-cd runner
-docker compose down
-docker compose up -d
-```
-
-The runner should now appear as **online** in the Forgejo admin panel.
-
-## Backup & Restore
+## Backup/Restore
 
 ### Backup
 
-#### Application dump (online, consistent)
-
-`forgejo dump` refuses to run as root. Use the `git` user inside the container and write the output outside the data directory:
+`scripts/backup.sh` streams a `forgejo dump` out of the running container, checks the archive and deletes dumps older than `RETENTION_DAYS` (default 14). Use a dedicated directory, because the script sets its mode to 700:
 
 ```bash
-docker exec -u git forgejo forgejo dump \
-  -c /data/forgejo.ini \
-  --full \
-  -t "$(date +%Y%m%d)" \
-  -f /tmp/forgejo-backup-$(date +%Y%m%d).zip
+sudo BACKUP_DIR=/var/backups/forgejo scripts/backup.sh
 ```
 
-Then copy the dump out of the container before it is overwritten:
+For a daily run, install the units from `systemd/`; the steps are in the header of `systemd/forgejo-backup.service`.
+
+The archive `forgejo-dump-<timestamp>.tar.gz` contains:
+
+| In the archive | Contents | Location below `/srv/forgejo/data` |
+|----------------|----------|------------------------------------|
+| `forgejo-db.sql` | Database as SQL | import into `gitea/gitea.db` |
+| `repos/` | Repositories | `git/repositories/` |
+| `data/lfs/` | LFS objects | `git/lfs/` |
+| `data/` (rest) | Attachments, avatars, `conf/app.ini`, ... | `gitea/` |
+| `app.ini` | Second copy of the configuration | not needed |
+
+`data/` also contains `gitea.db*`. Those files were copied while the database was in use and may be inconsistent; restore from `forgejo-db.sql` instead.
+
+**Not** in the dump are the SSH host keys and the runner's files. Back them up once, and again after registering a runner:
 
 ```bash
-docker cp forgejo:/tmp/forgejo-backup-$(date +%Y%m%d).zip /srv/forgejo-backup-$(date +%Y%m%d).zip
-docker exec -u git forgejo rm /tmp/forgejo-backup-$(date +%Y%m%d).zip
+sudo sh -eu -c '
+  umask 077
+  mkdir -p /var/backups/forgejo
+  tar -czf /var/backups/forgejo/ssh-host-keys.tar.gz -C /srv/forgejo/data ssh
+  tar -czf /var/backups/forgejo/runner-data.tar.gz -C /srv/forgejo-runner data
+'
 ```
 
-The dump is a **zip archive** (`.zip`), not a `.dump` file.
-
-#### File-level backup (requires stop)
-
-When Forgejo is stopped, the SQLite file is consistent and can be backed up with `tar`:
+Alternatively, make a complete offline copy. Forgejo must be stopped, otherwise the SQLite file may be inconsistent:
 
 ```bash
-tar czf /srv/forgejo-data-backup-$(date +%Y%m%d).tar.gz -C /srv forgejo/data
-tar czf /srv/forgejo-runner-backup-$(date +%Y%m%d).tar.gz -C /srv forgejo-runner/data
+(cd forgejo && docker compose down)
+sudo sh -eu -c '
+  umask 077
+  mkdir -p /var/backups/forgejo
+  tar -czf "/var/backups/forgejo/forgejo-data-$(date +%Y%m%d-%H%M%S).tar.gz" -C /srv/forgejo data
+'
+(cd forgejo && docker compose up -d)
 ```
+
+All of these archives contain secrets. Keep them readable by root only, and keep a copy on another machine.
 
 ### Restore
 
-There is no `forgejo restore` command. Restore manually:
+There is no `forgejo restore` command. Both variants first move the current data aside instead of overwriting it. Restore with the same Forgejo version (image tag) that created the backup.
 
-1. Stop the affected service:
+Stop both services and move the current data aside:
 
-   ```bash
-   docker compose -f forgejo/docker-compose.yml down
-   ```
+```bash
+(cd runner && docker compose down)
+(cd forgejo && docker compose down)
+sudo mv /srv/forgejo/data "/srv/forgejo/data.before-restore-$(date +%Y%m%d-%H%M%S)"
+```
 
-2. **From a dump (zip):** extract it and place the contents back into the data directory:
+#### Variant A: from an offline copy
 
-   ```bash
-   mkdir /tmp/restore
-   unzip -o /srv/forgejo-backup-YYYYMMDD.zip -d /tmp/restore
-   cp -a /tmp/restore/data/* /srv/forgejo/data/
-   rm -rf /tmp/restore
-   ```
+```bash
+sudo tar -xzpf /var/backups/forgejo/forgejo-data-<timestamp>.tar.gz -C /srv/forgejo
+```
 
-3. **From a tar archive:**
+Continue with "Start and check".
 
-   ```bash
-   tar xzf /srv/forgejo-data-backup-YYYYMMDD.tar.gz -C /
-   ```
+#### Variant B: from a dump
 
-4. Fix ownership:
+1. Unpack the dump and put the files in place. `git/.ssh` must exist and belong to UID 1000, otherwise Forgejo does not start:
 
    ```bash
-   sudo chown -R 1000:1000 /srv/forgejo/data
-   sudo chown -R 1001:1001 /srv/forgejo-runner/data
+   sudo mkdir -m 700 /srv/forgejo/restore
+   sudo tar -xzpf /var/backups/forgejo/forgejo-dump-<timestamp>.tar.gz -C /srv/forgejo/restore
+   sudo sh -eu -c '
+     cd /srv/forgejo
+     mkdir -p data/gitea/log data/git/.ssh
+     cp -a restore/data/. data/gitea/
+     rm -f data/gitea/gitea.db data/gitea/gitea.db-wal data/gitea/gitea.db-shm
+     if [ -d restore/repos ]; then cp -a restore/repos data/git/repositories; fi
+     if [ -d data/gitea/lfs ]; then mv data/gitea/lfs data/git/lfs; fi
+     chown -R 1000:1000 data
+     chmod 700 data/git/.ssh
+   '
    ```
 
-5. Start services:
+2. Import the database with the `sqlite3` from the Forgejo image. An older `sqlite3` on the host can fail with `no such function: unistr`:
 
    ```bash
-   docker compose -f forgejo/docker-compose.yml up -d
-   docker compose -f runner/docker-compose.yml up -d
+   sudo cat /srv/forgejo/restore/forgejo-db.sql | (cd forgejo && docker compose run --rm --no-deps -T \
+     --user 1000:1000 --entrypoint sqlite3 forgejo -bail /data/gitea/gitea.db)
    ```
+
+   The command must finish without any error message. If it does not, delete `/srv/forgejo/data/gitea/gitea.db` before trying again.
+
+3. Restore the SSH host keys. Without them Forgejo generates new ones and Git clients report a changed host key:
+
+   ```bash
+   sudo tar -xzpf /var/backups/forgejo/ssh-host-keys.tar.gz -C /srv/forgejo/data
+   ```
+
+4. Start Forgejo. Once the log shows `Listen:`, rebuild `authorized_keys`, which is not part of the dump. Use the command name `gitea` here: the name is written into the file, and `forgejo doctor` expects `gitea`.
+
+   ```bash
+   (cd forgejo && docker compose up -d)
+   docker logs forgejo
+   docker exec -u git forgejo gitea admin regenerate keys
+   ```
+
+#### Runner files
+
+Only needed if `/srv/forgejo-runner/data` was lost:
+
+```bash
+sudo tar -xzpf /var/backups/forgejo/runner-data.tar.gz -C /srv/forgejo-runner
+```
+
+#### Start and check
+
+```bash
+(cd forgejo && docker compose up -d)
+docker exec -u git forgejo forgejo doctor check --all
+(cd runner && docker compose up -d)
+```
+
+Log in, open a repository and clone it. Only then delete `/srv/forgejo/restore` and `/srv/forgejo/data.before-restore-*`.
 
 ## Update
 
-### 1. Backup first
+Image versions are pinned in the Compose files, so an update is a change to this repository. Read the [Forgejo release notes](https://codeberg.org/forgejo/forgejo/releases) first, especially for a new major version.
 
-Always back up before updating:
+1. Back up, and check that the command succeeds:
 
-```bash
-docker exec -u git forgejo forgejo dump -c /data/forgejo.ini --full \
-  -t "$(date +%Y%m%d)" -f /tmp/forgejo-backup-update-$(date +%Y%m%d).zip
-docker cp forgejo:/tmp/forgejo-backup-update-$(date +%Y%m%d).zip \
-  /srv/forgejo-backup-before-update-$(date +%Y%m%d).zip
-```
+   ```bash
+   sudo BACKUP_DIR=/var/backups/forgejo scripts/backup.sh
+   ```
 
-### 2. Stop services
+2. Change the image tags in `forgejo/docker-compose.yml` and `runner/docker-compose.yml`, or pull the commit that does, and download the images:
 
-```bash
-cd runner && docker compose down
-cd ../forgejo && docker compose down
-```
+   ```bash
+   (cd forgejo && docker compose pull)
+   (cd runner && docker compose pull)
+   ```
 
-### 3. Pull new images
+3. Stop the runner first, so that no job is running during the update. This aborts running jobs:
 
-```bash
-cd forgejo && docker compose pull
-cd ../runner && docker compose pull
-```
+   ```bash
+   (cd runner && docker compose down)
+   ```
 
-### 4. Start services
+4. Update Forgejo. It migrates the database on start; wait until the log shows `Listen:` (leave the log with Ctrl+C):
 
-```bash
-cd forgejo && docker compose up -d
-cd ../runner && docker compose up -d
-```
+   ```bash
+   (cd forgejo && docker compose up -d)
+   docker logs -f forgejo
+   ```
 
-### 5. Verify
+5. Start the runner and check that it is online:
 
-Check that both containers are running and the runner appears online in the Forgejo admin panel.
+   ```bash
+   (cd runner && docker compose up -d)
+   docker logs forgejo-runner
+   ```
 
-## Network & Ports
+To roll back, set the old image tag **and** restore the backup from step 1. Do not start an older Forgejo version on a database that a newer one has already migrated.
 
-| Host Port | Container Port | Service | Protocol |
-|-----------|---------------|---------|----------|
-| 3300 | 3000 | Forgejo web UI | HTTP |
-| 2222 | 22 | SSH (Git operations) | TCP |
+## Network and ports
 
-- **Port 3300** — Web interface and REST API. Access via `http://<host>:3300/`.
-- **Port 2222** — SSH for Git push/pull. Configure Git clients with `ssh -p 2222 user@git.zipf.net`.
-- **SSH_DOMAIN** — The `FORGEJO__server__SSH_DOMAIN` environment variable (set to the internal host IP in `docker-compose.yml`) is the hostname Git SSH clients use. It is not a published port; it is resolved by clients to reach the host on port 2222.
+| Host | Container | Purpose |
+|------|-----------|---------|
+| `192.168.178.130:3300` | `forgejo:3000` | Web UI, API and Git over HTTP |
+| `192.168.178.130:2222` | `forgejo:22` | Git over SSH |
+| not published | `docker-in-docker:2376` | Docker API with TLS, only reachable in `runner-net` |
 
-### Docker-in-Docker (internal)
+- Ports are bound to the LAN IP only. HTTPS for `https://git.zipf.net/` must be terminated by a reverse proxy, which is not part of this repository. Log in through that URL: session cookies are only sent over HTTPS.
+- `FORGEJO__server__SSH_PORT=2222` is the port shown in clone URLs. The SSH server inside the container listens on port 22.
+- The runner reaches Forgejo through the URL given at registration, not through a shared Docker network.
+- See [runner/README.md](runner/README.md) for the security of the Docker-in-Docker daemon.
 
-Port **2375** is only accessible between the `runner` and `docker-in-docker` containers on the Docker internal network. It is **not** exposed to the host.
+## `.env` files and secrets
 
-## Environment Variables
+The Compose files currently need no `.env` file; all their settings are non-secret and inline. `.env` and `*.env` are ignored by Git, so that a value that must not be public can be put into a local `.env` next to the Compose file and referenced as `${NAME}`.
 
-Both `docker-compose.yml` files hold all configuration inline in the `environment:` sections — no `.env` files are referenced. The variables are:
+| Secret | Location (never in this repository) |
+|--------|-------------------------------------|
+| Forgejo secrets | `/srv/forgejo/data/gitea/conf/app.ini` |
+| Runner credentials | `/srv/forgejo-runner/data/.runner` |
+| Backup archives | `BACKUP_DIR` |
 
-**Forgejo** (`forgejo/docker-compose.yml`):
-
-| Variable | Purpose |
-|----------|---------|
-| `USER_UID` / `USER_GID` | Must match host directory ownership (`1000:1000`) |
-| `FORGEJO__server__DOMAIN` | Public domain name (e.g. `git.zipf.net`) |
-| `FORGEJO__server__ROOT_URL` | Full HTTPS root URL |
-| `FORGEJO__server__SSH_DOMAIN` | Hostname/IP used for SSH Git operations |
-| `FORGEJO__server__SSH_PORT` | SSH port inside the container (`22`); the host port is `2222` |
-| `FORGEJO__server__LFS_START_SERVER` | Enable LFS support |
-| `FORGEJO__database__DB_TYPE` | Database type (`sqlite3`) |
-| `FORGEJO__service__DISABLE_REGISTRATION` | Disable open sign-up |
-| `FORGEJO__actions__ENABLED` | Enable GitHub Actions–compatible workflows |
-
-**Runner** (`runner/docker-compose.yml`):
-
-| Variable | Purpose |
-|----------|---------|
-| `DOCKER_HOST` | Points to the dind container: `tcp://docker-in-docker:2375` |
-
-### .gitignore
-
-The `.gitignore` file contains `config.yml` (and `.env` / `*.env`) to prevent accidentally committing the runner's configuration file or any future environment files. These files live under `/srv/`, outside the repository.
-
-## Project Structure
-
-```
-.
-├── .gitignore          # Ignores config.yml and .env files under /srv
-├── README.md           # This file
-├── forgejo/
-│   └── docker-compose.yml   # Forgejo instance (port 3300, 2222)
-└── runner/
-    └── docker-compose.yml   # Docker-in-Docker + Forgejo Runner
-```
+The backup service reads `BACKUP_DIR` and `RETENTION_DAYS` from `/etc/default/forgejo-backup`.

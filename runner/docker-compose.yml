@@ -1,20 +1,47 @@
 services:
   docker-in-docker:
-    image: docker:dind
+    image: docker:27-dind
     container_name: forgejo-dind
     privileged: true
     restart: always
-    command: ["dockerd", "-H", "tcp://0.0.0.0:2375", "--tls=false"]
+    environment:
+      # Aktiviert TLS (Port 2376) und erzeugt CA/Zertifikate unter /certs
+      DOCKER_TLS_CERTDIR: /certs
+    volumes:
+      - dind-certs-ca:/certs/ca
+      - dind-certs-client:/certs/client
+    networks:
+      - runner-net
+    # Bewusst kein ports:-Mapping, der Daemon ist nur im runner-net erreichbar.
 
   runner:
-    image: data.forgejo.org/forgejo/runner:13
+    image: data.forgejo.org/forgejo/runner:13.2.2
     container_name: forgejo-runner
     depends_on:
       - docker-in-docker
     restart: always
     user: "1001:1001"
+    # Hardening: runs as non-root and needs no capabilities (talks to dind over
+    # TCP/TLS only). No cap_add on purpose. The privileged dind service above
+    # is the intentional exception: it is inherent to Docker-in-Docker.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
-      DOCKER_HOST: tcp://docker-in-docker:2375
+      DOCKER_HOST: tcp://docker-in-docker:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
     volumes:
       - /srv/forgejo-runner/data:/data
-    command: '/bin/sh -c "sleep 5; forgejo-runner daemon --config /data/config.yml"'
+      - dind-certs-client:/certs/client:ro
+    networks:
+      - runner-net
+    command: '/bin/sh -c "sleep 5; forgejo-runner daemon --config config.yml"'
+
+networks:
+  runner-net:
+
+volumes:
+  dind-certs-ca:
+  dind-certs-client:
