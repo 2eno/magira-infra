@@ -1,6 +1,6 @@
 # Forgejo Runner
 
-Runner mit Docker-in-Docker (`docker:27-dind`, auf Hauptversion gepinnt).
+Runner mit Docker-in-Docker (`docker:27.5.1-dind`, auf Patchversion gepinnt).
 
 ## Einrichtung
 
