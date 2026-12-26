@@ -120,6 +120,19 @@ rc=$?
 check "unset BACKUP_DIR is rejected (guard)" ne "$rc" 0
 check "guard prints its own message on stderr" grep -q "BACKUP_DIR muss gesetzt sein" "$WORK/guard-stderr"
 
+# (8) concurrent run is rejected: hold the lock and expect failure.
+# No subshell here: `check` must update `fails` in the main shell.
+setup
+exec 8> "$BACKUP_DIR/.lock"
+check "test holds the backup lock" flock -n 8
+STUB_MODE=valid RETENTION_DAYS=14 bash "$SCRIPT" > /dev/null 2> "$WORK/err" 8>&-; rc=$?
+exec 8>&-
+check "concurrent backup is rejected" ne "$rc" 0
+check "concurrent backup prints 'läuft bereits' on stderr" \
+  eq "$(grep -c 'läuft bereits' "$WORK/err")" 1
+check "concurrent backup creates no new archive" eq "$(new_archives)" 0
+check "concurrent backup deletes no old archive" exists forgejo-dump-old.tar.gz
+
 # (4) non-numeric RETENTION_DAYS is rejected before anything happens
 for bad in abc 1.5 -3 "7 days"; do
   setup
