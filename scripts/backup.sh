@@ -5,7 +5,7 @@
 #   RETENTION_DAYS   Aufbewahrung in Tagen (Standard: 14)
 #   FORGEJO_CONTAINER Containername (Standard: forgejo)
 #   BACKUP_REMOTE    optional: Zielverzeichnis für rsync (z. B. user@host:/pfad oder lokaler Pfad);
-#                    das neue Archiv wird nach dem tar-Check dorthin kopiert.
+#                    das neue Archiv wird nach der Inhaltsprüfung dorthin kopiert.
 #                    Schlägt die Kopie fehl, endet das Skript mit Fehler (lokales Archiv bleibt).
 #                    Solange die Kopie fehlschlägt, läuft auch keine Rotation: lokale Archive
 #                    sammeln sich an und können die Platte füllen.
@@ -34,7 +34,8 @@ flock -n 9 || { echo 'Backup läuft bereits' >&2; exit 1; }
 stamp="$(date +%Y%m%d-%H%M%S)"
 target="$BACKUP_DIR/forgejo-dump-$stamp.tar.gz"
 tmp="$target.part"
-trap 'rm -f "$tmp"' EXIT
+listing="$tmp.list"
+trap 'rm -f "$tmp" "$listing"' EXIT
 
 # Dump nach stdout streamen (Logs gehen auf stderr).
 docker exec -u git "$CONTAINER" forgejo dump --type tar.gz --file - > "$tmp"
@@ -43,7 +44,16 @@ if [ ! -s "$tmp" ]; then
   echo "Dump ist leer, Abbruch" >&2
   exit 1
 fi
-tar -tzf "$tmp" > /dev/null
+# Liste in eine Datei statt "tar | grep -q": mit pipefail könnte SIGPIPE einen Fehler vortäuschen.
+tar -tzf "$tmp" > "$listing"
+missing=0
+for entry in forgejo-db.sql app.ini; do
+  if ! grep -qxF "$entry" "$listing"; then
+    echo "Dump unvollständig, es fehlt: $entry" >&2
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
 mv "$tmp" "$target"
 echo "Backup erstellt: $target"
 
