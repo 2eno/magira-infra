@@ -42,6 +42,9 @@ services:
       docker-in-docker:
         condition: service_healthy
     restart: always
+    # Longer than runner.shutdown_timeout in config.yml (10m), so running jobs
+    # can finish or get cancelled cleanly before Compose sends SIGKILL.
+    stop_grace_period: 11m
     healthcheck:
       test: ["CMD-SHELL", "pgrep -x forgejo-runner || exit 1"]
       interval: 30s
@@ -70,7 +73,7 @@ services:
       - dind-certs-client:/certs/client:ro
     networks:
       - runner-net
-    command: '/bin/sh -c "forgejo-runner daemon --config config.yml"'
+    command: ["forgejo-runner", "daemon", "--config", "config.yml"]
 
 networks:
   runner-net:
