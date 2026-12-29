@@ -5,7 +5,8 @@
 #   Entpackt wird in ein temporäres Verzeichnis, das danach gelöscht wird. Es wird nichts wiederhergestellt.
 #
 # Die Prüfung ist grob: als Datenbank genügt auch eine beliebige nicht leere *.db unter data/.
-# Die Wiederherstellung unten braucht aber forgejo-db.sql. Das SQL wird nicht probeweise geladen.
+# Die Wiederherstellung unten braucht aber forgejo-db.sql. Das SQL wird nicht probeweise geladen
+# (das macht nur tests/smoke.sh in CI, mit dem Dump einer Wegwerf-Instanz).
 #
 # Wiederherstellung (manuell, als root). Durchgespielt mit einem Test-Dump und Forgejo 17.0.2
 # (sqlite3) in einem Wegwerf-Container, nicht mit den Produktivdaten.
