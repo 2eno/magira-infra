@@ -9,6 +9,8 @@ services:
     environment:
       # Aktiviert TLS (Port 2376) und erzeugt CA/Zertifikate unter /certs
       DOCKER_TLS_CERTDIR: /certs
+      # The server certificate must cover the service name the runner connects to.
+      DOCKER_TLS_SAN: DNS:docker-in-docker
     volumes:
       - dind-certs-ca:/certs/ca
       - dind-certs-client:/certs/client
