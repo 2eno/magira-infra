@@ -10,21 +10,25 @@ SCRIPT="$ROOT/scripts/backup.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# Fake docker: STUB_MODE selects a valid tar.gz, an empty stream or garbage.
+# Fake docker: STUB_MODE selects a valid tar.gz, one lacking a required entry,
+# an empty stream or garbage.
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
+dump() { # dump <entry...>: tar.gz with these entries on stdout
+  local d f
+  d="$(mktemp -d)"
+  for f in "$@"; do echo data > "$d/$f"; done
+  tar -czf - -C "$d" "$@"; rm -rf "$d"
+}
 case "${STUB_MODE:-valid}" in
-  valid)
-    d="$(mktemp -d)"; echo data > "$d/file"
-    tar -czf - -C "$d" file; rm -rf "$d" ;;
+  valid) dump forgejo-db.sql app.ini ;;
+  nodb) dump app.ini ;;
+  noappini) dump forgejo-db.sql ;;
   empty) : ;;
   corrupt) echo "this is not a gzip stream" ;;
   fail)
-    d="$(mktemp -d)"; echo data > "$d/file"
-    tar -czf "$d/archive.tar.gz" -C "$d" file
-    cat "$d/archive.tar.gz"
-    rm -rf "$d"
+    dump forgejo-db.sql app.ini
     exit 1 ;;
 esac
 STUB
@@ -119,6 +123,25 @@ setup
 rc=$?
 check "unset BACKUP_DIR is rejected (guard)" ne "$rc" 0
 check "guard prints its own message on stderr" grep -q "BACKUP_DIR muss gesetzt sein" "$WORK/guard-stderr"
+
+# (9) a dump lacking a required entry is rejected before mv, remote copy and rotation
+for case in nodb:forgejo-db.sql noappini:app.ini; do
+  mode="${case%%:*}"; entry="${case#*:}"
+  setup
+  REMOTE="$WORK/remote-$mode"; mkdir -p "$REMOTE"
+  : > "$BACKUP_DIR/.lock"
+  before="$(ls -A "$BACKUP_DIR")"
+  STUB_MODE="$mode" RETENTION_DAYS=14 BACKUP_REMOTE="$REMOTE" \
+    bash "$SCRIPT" > "$WORK/out" 2> "$WORK/err"; rc=$?
+  check "dump without $entry exits non-zero" ne "$rc" 0
+  check "dump without $entry names it on stderr" grep -qF "$entry" "$WORK/err"
+  check "dump without $entry creates no new archive" eq "$(new_archives)" 0
+  # Same file list as before: no new archive, .part or listing file, nothing rotated.
+  check "dump without $entry leaves no file behind" test "$(ls -A "$BACKUP_DIR")" = "$before"
+  check "dump without $entry keeps the old archive" exists forgejo-dump-old.tar.gz
+  check "dump without $entry copies nothing to the remote" test "$(ls -A "$REMOTE")" = ""
+  check "dump without $entry prints no listing" test "$(cat "$WORK/out")" = ""
+done
 
 # (8) concurrent run is rejected: hold the lock and expect failure.
 # No subshell here: `check` must update `fails` in the main shell.
