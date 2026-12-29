@@ -10,7 +10,9 @@ runner:
   # Number of jobs executed concurrently.
   capacity: 1
   timeout: 3h
-  shutdown_timeout: 3h
+  # On SIGTERM, running jobs get this long to finish before they are cancelled.
+  # Keep it below stop_grace_period in docker-compose.yml.
+  shutdown_timeout: 10m
   # Keep TLS verification of the Forgejo instance enabled.
   insecure: false
   # A job selects one of these names with `runs-on`.

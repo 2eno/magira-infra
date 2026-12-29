@@ -51,6 +51,32 @@ Die Einstellungen (Labels, `capacity`, Optionen für Job-Container) werden in
 zusätzliche Volumes. Änderungen nach `config.yml` auf dem Host übernehmen und mit
 `docker compose restart runner` aktivieren.
 
+## Herunterfahren
+
+Bei `docker compose stop`, `restart` und `down` erhält der Runner SIGTERM. `dumb-init`
+(Entrypoint des Images, PID 1) leitet das Signal an `forgejo-runner` weiter. Der Runner
+nimmt dann keine neuen Jobs mehr an, wartet bis zu `shutdown_timeout` (10m) auf laufende
+Jobs und bricht danach die restlichen ab. Erst nach `stop_grace_period` (11m) sendet
+Compose SIGKILL. Läuft ein Job, kann der Befehl also bis zu etwa 10 Minuten dauern.
+
+`shutdown_timeout` muss kleiner als `stop_grace_period` bleiben, sonst wird der Runner
+mitten im Job hart beendet und Forgejo erfährt das Ergebnis nicht.
+
+**Bestehende Installation:** Die `config.yml` auf dem Host wird nicht automatisch
+aktualisiert. Dort von Hand setzen:
+
+```yaml
+runner:
+  shutdown_timeout: 10m
+```
+
+Danach, während kein Job läuft, `docker compose up -d --force-recreate runner` ausführen.
+`docker compose restart` allein übernimmt Änderungen an `docker-compose.yml` nicht.
+
+Beim Neustart des Hosts oder des Docker-Daemons wird die Reihenfolge aus `depends_on`
+nicht beachtet: dind kann gleichzeitig mit dem Runner enden, laufende Jobs brechen dann ab.
+Vor geplanten Neustarts deshalb zuerst `docker compose stop runner` ausführen.
+
 ## Absicherung des Daemons
 
 - Der dockerd lauscht nur per TLS auf Port 2376 (`DOCKER_TLS_CERTDIR=/certs`);
