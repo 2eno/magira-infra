@@ -1,14 +1,16 @@
 services:
   docker-in-docker:
-    # Pinned to 27.5.1-dind (latest 27.x patch as of 2026-12-22).
+    # Pinned to 29.10.2-dind (latest 29.x patch as of 2026-12-29).
     # Check https://hub.docker.com/_/docker/tags for updates.
-    image: docker:27.5.1-dind
+    image: docker:29.10.2-dind
     container_name: forgejo-dind
     privileged: true
     restart: always
     environment:
       # Aktiviert TLS (Port 2376) und erzeugt CA/Zertifikate unter /certs
       DOCKER_TLS_CERTDIR: /certs
+      # The server certificate must cover the service name the runner connects to.
+      DOCKER_TLS_SAN: DNS:docker-in-docker
     volumes:
       - dind-certs-ca:/certs/ca
       - dind-certs-client:/certs/client
