@@ -13,6 +13,8 @@ jobs:
         with:
           persist-credentials: false
       - run: (cd forgejo && docker compose config -q) && (cd runner && docker compose config -q)
+      - name: Validate Renovate config
+        run: npx renovate-config-validator
       - run: bash tests/backup.sh
       - name: smoke test (boot pinned image, run backup)
         run: bash tests/smoke.sh
