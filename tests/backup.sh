@@ -215,15 +215,23 @@ age forgejo-dump-new.tar.gz 50   # fixture from setup must not be the newest
 age forgejo-dump-2good.tar.gz 40
 bash "$RC" > /dev/null 2>&1; rc=$?
 check "restore-check passes on complete dump" eq "$rc" 0
-rm "$mk/forgejo-db.sql"; echo x > "$mk/data/forgejo.db"
-tar -czf "$BACKUP_DIR/forgejo-dump-3sqlite.tar.gz" -C "$mk" .
-age forgejo-dump-3sqlite.tar.gz 30
-bash "$RC" > /dev/null 2>&1; rc=$?
-check "restore-check passes with sqlite file" eq "$rc" 0
-rm "$mk/data/forgejo.db"; tar -czf "$BACKUP_DIR/forgejo-dump-4nodb.tar.gz" -C "$mk" .
-age forgejo-dump-4nodb.tar.gz 20
-bash "$RC" > /dev/null 2>&1; rc=$?
-check "restore-check fails without database" ne "$rc" 0
+# rejects <label> <missing item>: packs $mk and expects a failure naming the item on stderr.
+rejects() {
+  tar -czf "$WORK/incomplete.tar.gz" -C "$mk" .
+  bash "$RC" "$WORK/incomplete.tar.gz" > /dev/null 2> "$WORK/rc.err"; rc=$?
+  check "restore-check fails $1" ne "$rc" 0
+  check "restore-check names $2 $1" grep -qF "($2)" "$WORK/rc.err"
+}
+rm "$mk/forgejo-db.sql"
+rejects "without database" forgejo-db.sql
+echo x > "$mk/data/forgejo.db"
+rejects "with only a sqlite file" forgejo-db.sql
+rm "$mk/data/forgejo.db"; : > "$mk/forgejo-db.sql"
+rejects "with empty SQL dump" forgejo-db.sql
+echo x > "$mk/forgejo-db.sql"; rm "$mk/app.ini"
+rejects "without app.ini" app.ini
+echo x > "$mk/app.ini"; rmdir "$mk/repos"
+rejects "without repos directory" repos
 echo "not gzip" > "$BACKUP_DIR/forgejo-dump-5bad.tar.gz"
 age forgejo-dump-5bad.tar.gz 10
 bash "$RC" > /dev/null 2>&1; rc=$?
