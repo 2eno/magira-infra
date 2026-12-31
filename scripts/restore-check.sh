@@ -4,8 +4,8 @@
 #   Ohne Argument wird das neueste forgejo-dump-*.tar.gz in BACKUP_DIR geprüft.
 #   Entpackt wird in ein temporäres Verzeichnis, das danach gelöscht wird. Es wird nichts wiederhergestellt.
 #
-# Die Prüfung ist grob: als Datenbank genügt auch eine beliebige nicht leere *.db unter data/.
-# Die Wiederherstellung unten braucht aber forgejo-db.sql. Das SQL wird nicht probeweise geladen.
+# Die Prüfung ist grob: verlangt werden nicht leere forgejo-db.sql und app.ini sowie repos/.
+# Das SQL wird nicht probeweise geladen.
 #
 # Wiederherstellung (manuell, als root). Durchgespielt mit einem Test-Dump und Forgejo 17.0.2
 # (sqlite3) in einem Wegwerf-Container, nicht mit den Produktivdaten.
@@ -68,13 +68,8 @@ missing=0
 need() { # need <Beschreibung> <test-flag> <pfad>
   if ! test "$2" "$tmp/$3"; then echo "FAIL: fehlt: $1 ($3)" >&2; missing=1; fi
 }
+need "Datenbank" -s forgejo-db.sql
 need "app.ini" -s app.ini
 need "Verzeichnis repos/" -d repos
-# Datenbank: SQL-Dump oder sqlite-Datei in data/.
-if [ ! -s "$tmp/forgejo-db.sql" ] && [ -z "$(find "$tmp/data" -name '*.db' -size +0 2> /dev/null | head -1)" ]; then
-  echo "FAIL: Datenbank fehlt (forgejo-db.sql oder data/*.db)" >&2
-  missing=1
-fi
-
 [ "$missing" -eq 0 ] || exit 1
-echo "OK: $archive enthält Datenbank, app.ini und repos/"
+echo "OK: $archive enthält forgejo-db.sql, app.ini und repos/"
