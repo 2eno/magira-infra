@@ -77,6 +77,82 @@ Beim Neustart des Hosts oder des Docker-Daemons wird die Reihenfolge aus `depend
 nicht beachtet: dind kann gleichzeitig mit dem Runner enden, laufende Jobs brechen dann ab.
 Vor geplanten Neustarts deshalb zuerst `docker compose stop runner` ausführen.
 
+## Speicherplatz des dind-Daemons
+
+Images, Layer und Build-Cache des inneren Daemons liegen im benannten Volume
+`dind-data` (auf dem Host `runner_dind-data`). Es bleibt bei `docker compose down`
+erhalten. `docker compose down -v` löscht es samt den Zertifikaten.
+
+Automatisch wird nichts aufgeräumt. Die folgenden Befehle laufen im dind-Container
+gegen den inneren Daemon. Sie nutzen dort dessen lokalen Unix-Socket, TLS-Optionen
+sind deshalb nicht nötig.
+
+Belegung prüfen (innerer Daemon und Dateisystem, auf dem das Volume liegt):
+
+```sh
+docker exec forgejo-dind docker system df
+docker exec forgejo-dind df -h /var/lib/docker
+```
+
+Aufräumen, am besten während kein Job läuft:
+
+```sh
+docker exec forgejo-dind docker image prune -a -f --filter until=168h
+docker exec forgejo-dind docker builder prune -f --filter until=168h
+```
+
+`image prune -a` löscht alle Images, die kein Container verwendet und die älter als
+168 Stunden (7 Tage) sind; `-f` unterdrückt die Rückfrage. Beim hier genutzten
+containerd-Image-Store zählt das Alter ab dem Laden in den dind-Daemon, nicht ab der
+letzten Verwendung. Auch häufig genutzte Images können also gelöscht werden; sie werden
+beim nächsten Job neu geladen.
+
+### Einmalige Umstellung einer bestehenden Installation
+
+Bisher lag `/var/lib/docker` in einem anonymen Volume. Dessen Inhalt wird nicht
+übernommen: Der Image-Cache wird beim nächsten Job neu aufgebaut.
+
+1. Warten, bis kein Job läuft, dann den Runner stoppen:
+
+   ```sh
+   docker compose stop runner
+   ```
+
+2. **Vor** dem Neuaufbau den Namen des alten Volumes notieren:
+
+   ```sh
+   docker inspect forgejo-dind --format '{{range .Mounts}}{{if eq .Destination "/var/lib/docker"}}{{.Name}}{{end}}{{end}}'
+   ```
+
+3. Stack neu erzeugen:
+
+   ```sh
+   docker compose down
+   docker compose up -d
+   ```
+
+4. Prüfen, dass der Befehl aus Schritt 2 jetzt `runner_dind-data` ausgibt. Dann das
+   alte Volume mit dem notierten Namen löschen:
+
+   ```sh
+   docker volume rm <alter-name>
+   ```
+
+Frühere `down`/`up`-Zyklen können weitere verwaiste Volumes hinterlassen haben.
+Kandidaten auflisten und jeden einzeln prüfen:
+
+```sh
+docker volume ls --filter dangling=true --filter label=com.docker.volume.anonymous
+docker volume inspect <name> --format '{{.CreatedAt}}'
+docker run --rm -v <name>:/v:ro --entrypoint ls docker:29.10.2-dind /v
+```
+
+Ein Datenverzeichnis eines Docker-Daemons enthält unter anderem `containers`, `image`
+und `engine-id`. Das gilt auch für Volumes anderer dind-Instanzen auf demselben Host.
+Nur Volumes, die sicher von diesem Runner stammen, einzeln mit `docker volume rm`
+löschen. Kein pauschales `docker volume prune` auf dem Host ausführen: Es kann auch
+Volumes anderer Anwendungen löschen.
+
 ## Absicherung des Daemons
 
 - Der dockerd lauscht nur per TLS auf Port 2376 (`DOCKER_TLS_CERTDIR=/certs`);
