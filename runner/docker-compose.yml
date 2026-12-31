@@ -12,6 +12,8 @@ services:
       # The server certificate must cover the service name the runner connects to.
       DOCKER_TLS_SAN: DNS:docker-in-docker
     volumes:
+      # Images and layers of the inner daemon; survives 'docker compose down'.
+      - dind-data:/var/lib/docker
       - dind-certs-ca:/certs/ca
       - dind-certs-client:/certs/client
     networks:
@@ -81,5 +83,6 @@ networks:
   runner-net:
 
 volumes:
+  dind-data:
   dind-certs-ca:
   dind-certs-client:
