@@ -48,3 +48,19 @@ for entry in forgejo-db.sql app.ini; do
   grep -qxF "$entry" "$WORK/listing" || fail "backup lacks $entry"
   echo "ok   - backup contains $entry"
 done
+
+# No --timeout: stop_grace_period from the base file applies, as on the host.
+# Without CAP_KILL (#38), s6 cannot signal Forgejo and Docker kills the container
+# after the grace period.
+started=$SECONDS
+"${compose[@]}" stop
+elapsed=$((SECONDS - started))
+
+code="$(docker inspect -f '{{.State.ExitCode}}' "$SMOKE_NAME")"
+[ "$code" != 137 ] || fail "container was killed on stop (exit code 137)"
+echo "ok   - container was not killed on stop (exit code $code)"
+[ "$elapsed" -lt 30 ] || fail "stop took ${elapsed}s, expected less than 30s"
+echo "ok   - container stopped within 30s"
+"${compose[@]}" logs --no-color > "$WORK/log"
+grep -qF 'Forgejo Web Finished' "$WORK/log" || fail "log lacks Forgejo's graceful shutdown message"
+echo "ok   - Forgejo shut down gracefully"
