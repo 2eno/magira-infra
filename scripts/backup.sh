@@ -31,6 +31,12 @@ chmod 700 "$BACKUP_DIR"
 # Prevent concurrent backup runs.
 exec 9>"$BACKUP_DIR/.lock"
 flock -n 9 || { echo 'Backup läuft bereits' >&2; exit 1; }
+# Reste hart abgebrochener Läufe (SIGKILL, OOM, Stromausfall; der EXIT-Trap lief nicht).
+# Erst mit gehaltenem Lock: dann gehören sie keinem laufenden Backup.
+d='[0-9]'
+part="forgejo-dump-$d$d$d$d$d$d$d$d-$d$d$d$d$d$d.tar.gz.part"
+find "$BACKUP_DIR" -maxdepth 1 -type f \( -name "$part" -o -name "$part.list" \) \
+  -delete -printf 'Rest eines früheren Laufs gelöscht: %p\n'
 stamp="$(date +%Y%m%d-%H%M%S)"
 target="$BACKUP_DIR/forgejo-dump-$stamp.tar.gz"
 tmp="$target.part"

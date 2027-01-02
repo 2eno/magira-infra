@@ -143,11 +143,27 @@ for case in nodb:forgejo-db.sql noappini:app.ini; do
   check "dump without $entry prints no listing" test "$(cat "$WORK/out")" = ""
 done
 
+# (10) leftovers of hard-killed runs (no EXIT trap) are removed by the next run
+STALE="forgejo-dump-20200101-000000.tar.gz.part forgejo-dump-20200101-000000.tar.gz.part.list"
+setup
+for f in $STALE; do touch "$BACKUP_DIR/$f"; done
+STUB_MODE=valid bash "$SCRIPT" > "$WORK/out" 2> /dev/null; rc=$?
+check "run with stale leftovers exits 0" eq "$rc" 0
+for f in $STALE; do
+  check "stale $f is removed" missing "$f"
+  check "removal of $f is logged" grep -q "$f\$" "$WORK/out"
+done
+for f in $KEEP; do
+  check "stale cleanup keeps $f" exists "$f"
+done
+
 # (8) concurrent run is rejected: hold the lock and expect failure.
 # No subshell here: `check` must update `fails` in the main shell.
 setup
 exec 8> "$BACKUP_DIR/.lock"
 check "test holds the backup lock" flock -n 8
+# These could belong to the run holding the lock.
+for f in $STALE; do touch "$BACKUP_DIR/$f"; done
 STUB_MODE=valid RETENTION_DAYS=14 bash "$SCRIPT" > /dev/null 2> "$WORK/err" 8>&-; rc=$?
 exec 8>&-
 check "concurrent backup is rejected" ne "$rc" 0
@@ -155,6 +171,9 @@ check "concurrent backup prints 'läuft bereits' on stderr" \
   eq "$(grep -c 'läuft bereits' "$WORK/err")" 1
 check "concurrent backup creates no new archive" eq "$(new_archives)" 0
 check "concurrent backup deletes no old archive" exists forgejo-dump-old.tar.gz
+for f in $STALE; do
+  check "concurrent backup keeps $f" exists "$f"
+done
 
 # (4) non-numeric RETENTION_DAYS is rejected before anything happens
 for bad in abc 1.5 -3 "7 days"; do
